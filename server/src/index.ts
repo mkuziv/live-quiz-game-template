@@ -27,8 +27,6 @@ wss.on("connection", (ws: MyWebSocket) => {
       const data = message.toString();
       const parsed = JSON.parse(data);
 
-      console.log("Received:", parsed);
-
       switch (parsed.type) {
         case "reg": {
           if (!parsed.data || !parsed.data.name || !parsed.data.password) {
@@ -114,14 +112,14 @@ wss.on("connection", (ws: MyWebSocket) => {
             }
           }
           const gameId = randomUUID().toString();
-          const code = randomUUID().toString().slice(0, 6);
+          const code = randomUUID().toString().slice(0, 6).toUpperCase();
 
           const game: Game = {
             id: gameId,
             code,
             hostId: ws.user.index,
             questions: parsed.data.questions,
-            players: [],
+            players: [{ name: ws.user.name, index: ws.user.index, score: 0 }],
             currentQuestion: -1,
             status: "waiting",
             playerAnswers: new Map<
@@ -132,7 +130,7 @@ wss.on("connection", (ws: MyWebSocket) => {
 
           gamesById.set(gameId, game);
           gamesByCode.set(code, gameId);
-          console.log("create_game", game);
+
           ws.send(
             JSON.stringify({
               type: "game_created",
@@ -143,10 +141,29 @@ wss.on("connection", (ws: MyWebSocket) => {
               id: 0,
             }),
           );
+
+          ws.send(
+            JSON.stringify({
+              type: "update_players",
+              data: game.players,
+              id: 0,
+            }),
+          );
           break;
         }
         case "join_game": {
-          const code = parsed.data?.code;
+          if (!ws.user) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                data: "You must register first",
+                id: 0,
+              }),
+            );
+            return;
+          }
+
+          const code = parsed.data?.code?.toUpperCase();
           if (!code) {
             ws.send(
               JSON.stringify({
@@ -157,8 +174,8 @@ wss.on("connection", (ws: MyWebSocket) => {
             );
             return;
           }
-          const gameId = gamesByCode.get(code);
 
+          const gameId = gamesByCode.get(code);
           if (!gameId) {
             ws.send(
               JSON.stringify({
@@ -183,33 +200,17 @@ wss.on("connection", (ws: MyWebSocket) => {
             );
             return;
           }
+
           ws.gameId = gameId;
 
-          const player = {
-            name: ws.user.name,
-            index: ws.user.index,
-            score: 0,
-          };
+          const player = { name: ws.user.name, index: ws.user.index, score: 0 };
 
-          const exists = game.players.some((p) => p.index === player.index);
-
-          if (!exists) {
+          if (!game.players.some((p) => p.index === player.index)) {
             game.players.push(player);
           }
 
-          ws.send(
-            JSON.stringify({
-              type: "game_joined",
-              data: {
-                gameId,
-              },
-              id: 0,
-            }),
-          );
-
           for (const client of wss.clients) {
             const c = client as MyWebSocket;
-
             if (c.gameId === gameId) {
               c.send(
                 JSON.stringify({
@@ -221,6 +222,7 @@ wss.on("connection", (ws: MyWebSocket) => {
                   id: 0,
                 }),
               );
+
               c.send(
                 JSON.stringify({
                   type: "update_players",
@@ -230,7 +232,15 @@ wss.on("connection", (ws: MyWebSocket) => {
               );
             }
           }
-          console.log("join_game");
+
+          ws.send(
+            JSON.stringify({
+              type: "game_joined",
+              data: { gameId },
+              id: 0,
+            }),
+          );
+
           break;
         }
         case "start_game": {
@@ -290,7 +300,6 @@ wss.on("connection", (ws: MyWebSocket) => {
             }
           }
 
-          console.log(`Game ${gameId} started`);
           break;
         }
         case "answer":
