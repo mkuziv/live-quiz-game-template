@@ -1,4 +1,6 @@
 import WebSocket, { WebSocketServer } from "ws";
+import { randomUUID } from "crypto";
+import { Game } from "./types";
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 
@@ -7,6 +9,8 @@ const wss = new WebSocketServer({ port: PORT });
 
 console.log(`WebSocket server running on ws://localhost:${PORT}`);
 const users = new Map();
+const gamesById = new Map<string, Game>();
+const gamesByCode = new Map<string, string>();
 
 let userIdCounter = 1;
 type MyWebSocket = WebSocket & { user?: any };
@@ -73,7 +77,68 @@ wss.on("connection", (ws: MyWebSocket) => {
           );
           break;
         case "create_game":
-          console.log("create_game");
+          if (
+            !parsed.data?.questions ||
+            !Array.isArray(parsed.data.questions)
+          ) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                data: "Invalid questions",
+                id: 0,
+              }),
+            );
+            return;
+          }
+
+          for (const q of parsed.data.questions) {
+            if (
+              typeof q.text !== "string" ||
+              !Array.isArray(q.options) ||
+              q.options.length !== 4 ||
+              typeof q.correctIndex !== "number" ||
+              typeof q.timeLimitSec !== "number"
+            ) {
+              ws.send(
+                JSON.stringify({
+                  type: "error",
+                  data: "Invalid question format",
+                  id: 0,
+                }),
+              );
+              return;
+            }
+          }
+          const gameId = randomUUID().toString();
+          const code = randomUUID().toString().slice(0, 6);
+
+          const game: Game = {
+            id: gameId,
+            code,
+            hostId: ws.user.index,
+            questions: parsed.data.questions,
+            players: [],
+            currentQuestion: -1,
+            status: "waiting",
+            playerAnswers: new Map<
+              string,
+              { answerIndex: number; timestamp: number }
+            >(),
+          };
+
+          gamesById.set(gameId, game);
+          gamesByCode.set(code, gameId);
+          console.log("create_game", game);
+          ws.send(
+            JSON.stringify({
+              type: "game_created",
+              data: {
+                gameId: game.id,
+                code: game.code,
+              },
+              id: 0,
+            }),
+          );
           break;
         case "join_game":
           console.log("join_game");
