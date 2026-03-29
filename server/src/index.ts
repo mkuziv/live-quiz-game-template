@@ -233,9 +233,66 @@ wss.on("connection", (ws: MyWebSocket) => {
           console.log("join_game");
           break;
         }
-        case "start_game":
-          console.log("start_game");
+        case "start_game": {
+          const gameId = parsed.data?.gameId;
+          if (!gameId) {
+            ws.send(
+              JSON.stringify({ type: "error", data: "Invalid gameId", id: 0 }),
+            );
+            return;
+          }
+
+          const game = gamesById.get(gameId);
+          if (!game) return;
+
+          if (ws.user.index !== game.hostId) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                data: "Only host can start the game",
+                id: 0,
+              }),
+            );
+            return;
+          }
+
+          if (game.status !== "waiting") {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                data: "Game already started",
+                id: 0,
+              }),
+            );
+            return;
+          }
+
+          game.status = "in_progress";
+          game.currentQuestion = 0;
+
+          for (const client of wss.clients) {
+            const c = client as MyWebSocket;
+            if (c.gameId === gameId) {
+              const question = game.questions[game.currentQuestion];
+              c.send(
+                JSON.stringify({
+                  type: "question",
+                  data: {
+                    questionNumber: game.currentQuestion + 1,
+                    totalQuestions: game.questions.length,
+                    text: question.text,
+                    options: question.options,
+                    timeLimitSec: question.timeLimitSec,
+                  },
+                  id: 0,
+                }),
+              );
+            }
+          }
+
+          console.log(`Game ${gameId} started`);
           break;
+        }
         case "answer":
           console.log("answer");
           break;
