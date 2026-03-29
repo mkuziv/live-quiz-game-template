@@ -4,15 +4,15 @@ import { Game } from "./types";
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 
-// WebSocket server
 const wss = new WebSocketServer({ port: PORT });
 
 console.log(`WebSocket server running on ws://localhost:${PORT}`);
-const users = new Map();
+const users = new Map<string, any>();
 const gamesById = new Map<string, Game>();
 const gamesByCode = new Map<string, string>();
 
 let userIdCounter = 1;
+
 type MyWebSocket = WebSocket & {
   user?: any;
   gameId?: string;
@@ -29,23 +29,16 @@ wss.on("connection", (ws: MyWebSocket) => {
 
       switch (parsed.type) {
         case "reg": {
-          if (!parsed.data || !parsed.data.name || !parsed.data.password) {
+          if (!parsed.data || !parsed.data.name || !parsed.data.password)
             return;
-          }
-          const { name, password } = parsed.data;
 
+          const { name, password } = parsed.data;
           let user = users.get(name);
 
           if (!user) {
-            user = {
-              name,
-              password,
-              index: userIdCounter++,
-            };
-
+            user = { name, password, index: userIdCounter++ };
             users.set(name, user);
-          } else {
-            if (user.password !== password) {
+          } else if (user.password !== password) {
             ws.send(
               JSON.stringify({
                 type: "reg",
@@ -59,11 +52,9 @@ wss.on("connection", (ws: MyWebSocket) => {
               }),
             );
             return;
-            }
           }
 
           ws.user = user;
-
           ws.send(
             JSON.stringify({
               type: "reg",
@@ -78,20 +69,10 @@ wss.on("connection", (ws: MyWebSocket) => {
           );
           break;
         }
+
         case "create_game": {
-          if (
-            !parsed.data?.questions ||
-            !Array.isArray(parsed.data.questions)
-          ) {
-            ws.send(
-              JSON.stringify({
-                type: "error",
-                data: "Invalid questions",
-                id: 0,
-              }),
-            );
+          if (!parsed.data?.questions || !Array.isArray(parsed.data.questions))
             return;
-          }
 
           for (const q of parsed.data.questions) {
             if (
@@ -100,19 +81,12 @@ wss.on("connection", (ws: MyWebSocket) => {
               q.options.length !== 4 ||
               typeof q.correctIndex !== "number" ||
               typeof q.timeLimitSec !== "number"
-            ) {
-              ws.send(
-                JSON.stringify({
-                  type: "error",
-                  data: "Invalid question format",
-                  id: 0,
-                }),
-              );
+            )
               return;
-            }
           }
-          const gameId = randomUUID().toString();
-          const code = randomUUID().toString().slice(0, 6).toUpperCase();
+
+          const gameId = randomUUID();
+          const code = randomUUID().slice(0, 6).toUpperCase();
 
           const game: Game = {
             id: gameId,
@@ -122,10 +96,7 @@ wss.on("connection", (ws: MyWebSocket) => {
             players: [{ name: ws.user.name, index: ws.user.index, score: 0 }],
             currentQuestion: -1,
             status: "waiting",
-            playerAnswers: new Map<
-              string,
-              { answerIndex: number; timestamp: number }
-            >(),
+            playerAnswers: new Map(),
           };
 
           gamesById.set(gameId, game);
@@ -134,14 +105,10 @@ wss.on("connection", (ws: MyWebSocket) => {
           ws.send(
             JSON.stringify({
               type: "game_created",
-              data: {
-                gameId: game.id,
-                code: game.code,
-              },
+              data: { gameId, code },
               id: 0,
             }),
           );
-
           ws.send(
             JSON.stringify({
               type: "update_players",
@@ -151,161 +118,98 @@ wss.on("connection", (ws: MyWebSocket) => {
           );
           break;
         }
+
         case "join_game": {
-          if (!ws.user) {
-            ws.send(
-              JSON.stringify({
-                type: "error",
-                data: "You must register first",
-                id: 0,
-              }),
-            );
-            return;
-          }
-
+          if (!ws.user) return;
           const code = parsed.data?.code?.toUpperCase();
-          if (!code) {
-            ws.send(
-              JSON.stringify({
-                type: "error",
-                data: "Missed code.",
-                id: 0,
-              }),
-            );
-            return;
-          }
-
           const gameId = gamesByCode.get(code);
-          if (!gameId) {
-            ws.send(
-              JSON.stringify({
-                type: "error",
-                data: "The code doesn't exist.",
-                id: 0,
-              }),
-            );
-            return;
-          }
+          if (!gameId) return;
 
           const game = gamesById.get(gameId);
-          if (!game) return;
-
-          if (game.status !== "waiting") {
-            ws.send(
-              JSON.stringify({
-                type: "error",
-                data: "The game was already started",
-                id: 0,
-              }),
-            );
-            return;
-          }
+          if (!game || game.status !== "waiting") return;
 
           ws.gameId = gameId;
-
           const player = { name: ws.user.name, index: ws.user.index, score: 0 };
 
-          if (!game.players.some((p) => p.index === player.index)) {
+          if (!game.players.some((p) => p.index === player.index))
             game.players.push(player);
-          }
 
-          for (const client of wss.clients) {
-            const c = client as MyWebSocket;
-            if (c.gameId === gameId) {
-              c.send(
-                JSON.stringify({
-                  type: "player_joined",
-                  data: {
-                    playerName: player.name,
-                    playerCount: game.players.length,
-                  },
-                  id: 0,
-                }),
-              );
-
-              c.send(
-                JSON.stringify({
-                  type: "update_players",
-                  data: game.players,
-                  id: 0,
-                }),
-              );
-            }
-          }
-
+          broadcast(gameId, {
+            type: "player_joined",
+            data: { playerName: player.name, playerCount: game.players.length },
+          });
+          broadcast(gameId, { type: "update_players", data: game.players });
           ws.send(
-            JSON.stringify({
-              type: "game_joined",
-              data: { gameId },
-              id: 0,
-            }),
+            JSON.stringify({ type: "game_joined", data: { gameId }, id: 0 }),
           );
-
           break;
         }
+
         case "start_game": {
           const gameId = parsed.data?.gameId;
-          if (!gameId) {
-            ws.send(
-              JSON.stringify({ type: "error", data: "Invalid gameId", id: 0 }),
-            );
-            return;
-          }
-
+          if (!gameId) return;
           const game = gamesById.get(gameId);
-          if (!game) return;
-
-          if (ws.user.index !== game.hostId) {
-            ws.send(
-              JSON.stringify({
-                type: "error",
-                data: "Only host can start the game",
-                id: 0,
-              }),
-            );
+          if (
+            !game ||
+            ws.user.index !== game.hostId ||
+            game.status !== "waiting"
+          )
             return;
-          }
-
-          if (game.status !== "waiting") {
-            ws.send(
-              JSON.stringify({
-                type: "error",
-                data: "Game already started",
-                id: 0,
-              }),
-            );
-            return;
-          }
 
           game.status = "in_progress";
           game.currentQuestion = 0;
 
-            for (const client of wss.clients) {
-              const c = client as MyWebSocket;
-              if (c.gameId === gameId) {
-              const question = game.questions[game.currentQuestion];
-                c.send(
-                  JSON.stringify({
-                    type: "question",
-                    data: {
-                      questionNumber: game.currentQuestion + 1,
-                      totalQuestions: game.questions.length,
-                      text: question.text,
-                      options: question.options,
-                      timeLimitSec: question.timeLimitSec,
-                    },
-                    id: 0,
-                  }),
-                );
-              }
+          const sendQuestion = () => {
+            if (game.currentQuestion >= game.questions.length) {
+              game.status = "finished";
+              broadcast(gameId, { type: "game_finished", data: game.players });
+              return;
             }
 
+            const question = game.questions[game.currentQuestion];
+            game.playerAnswers.clear();
+
+            broadcast(gameId, {
+              type: "question",
+              data: {
+                questionNumber: game.currentQuestion + 1,
+                totalQuestions: game.questions.length,
+                text: question.text,
+                options: question.options,
+                timeLimitSec: question.timeLimitSec,
+              },
+            });
+
+            setTimeout(() => {
+              const results = game.players.map((player) => {
+                const ans = game.playerAnswers.get(player.index.toString());
+                const correct = ans?.answerIndex === question.correctIndex;
+                if (correct) player.score += 1;
+                return {
+                  playerIndex: player.index,
+                  playerName: player.name,
+                  answerIndex: ans?.answerIndex ?? null,
+                  correct,
+                };
+              });
+
+              broadcast(gameId, {
+                type: "question_result",
+                data: { correctIndex: question.correctIndex, results },
+              });
+
+              game.currentQuestion += 1;
+              sendQuestion();
+            }, question.timeLimitSec * 1000);
+          };
+
+          sendQuestion();
           break;
         }
 
         case "answer": {
-          if (!ws.gameId || !ws.user) return;
-          const game = gamesById.get(ws.gameId);
+          const gameId = ws.gameId || "";
+          const game = gamesById.get(gameId);
           if (!game || game.status !== "in_progress") return;
 
           const answerIndex = parsed.data?.answerIndex;
@@ -315,16 +219,23 @@ wss.on("connection", (ws: MyWebSocket) => {
             answerIndex,
             timestamp: Date.now(),
           });
-          ws.send(JSON.stringify({ type: "answer_accepted", data: {}, id: 0 }));
+
+          ws.send(JSON.stringify({ type: "answer_accepted", id: 0 }));
           break;
         }
       }
-    } catch (err) {
+    } catch {
       console.log("Invalid JSON");
     }
   });
 
-  ws.on("close", () => {
-    console.log("Client disconnected");
-  });
+  ws.on("close", () => console.log("Client disconnected"));
 });
+
+
+function broadcast(gameId: string, message: any) {
+  for (const client of wss.clients) {
+    const c = client as MyWebSocket;
+    if (c.gameId === gameId) c.send(JSON.stringify({ ...message, id: 0 }));
+  }
+}
