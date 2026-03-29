@@ -46,19 +46,19 @@ wss.on("connection", (ws: MyWebSocket) => {
             users.set(name, user);
           } else {
             if (user.password !== password) {
-              ws.send(
-                JSON.stringify({
-                  type: "reg",
-                  data: {
-                    name,
-                    index: null,
-                    error: true,
-                    errorText: "Wrong password",
-                  },
-                  id: 0,
-                }),
-              );
-              return;
+            ws.send(
+              JSON.stringify({
+                type: "reg",
+                data: {
+                  name,
+                  index: null,
+                  error: true,
+                  errorText: "Wrong password",
+                },
+                id: 0,
+              }),
+            );
+            return;
             }
           }
 
@@ -280,31 +280,44 @@ wss.on("connection", (ws: MyWebSocket) => {
           game.status = "in_progress";
           game.currentQuestion = 0;
 
-          for (const client of wss.clients) {
-            const c = client as MyWebSocket;
-            if (c.gameId === gameId) {
+            for (const client of wss.clients) {
+              const c = client as MyWebSocket;
+              if (c.gameId === gameId) {
               const question = game.questions[game.currentQuestion];
-              c.send(
-                JSON.stringify({
-                  type: "question",
-                  data: {
-                    questionNumber: game.currentQuestion + 1,
-                    totalQuestions: game.questions.length,
-                    text: question.text,
-                    options: question.options,
-                    timeLimitSec: question.timeLimitSec,
-                  },
-                  id: 0,
-                }),
-              );
+                c.send(
+                  JSON.stringify({
+                    type: "question",
+                    data: {
+                      questionNumber: game.currentQuestion + 1,
+                      totalQuestions: game.questions.length,
+                      text: question.text,
+                      options: question.options,
+                      timeLimitSec: question.timeLimitSec,
+                    },
+                    id: 0,
+                  }),
+                );
+              }
             }
-          }
 
           break;
         }
-        case "answer":
-          console.log("answer");
+
+        case "answer": {
+          if (!ws.gameId || !ws.user) return;
+          const game = gamesById.get(ws.gameId);
+          if (!game || game.status !== "in_progress") return;
+
+          const answerIndex = parsed.data?.answerIndex;
+          if (typeof answerIndex !== "number") return;
+
+          game.playerAnswers.set(ws.user.index.toString(), {
+            answerIndex,
+            timestamp: Date.now(),
+          });
+          ws.send(JSON.stringify({ type: "answer_accepted", data: {}, id: 0 }));
           break;
+        }
       }
     } catch (err) {
       console.log("Invalid JSON");
