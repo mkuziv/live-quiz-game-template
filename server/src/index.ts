@@ -27,7 +27,7 @@ wss.on("connection", (ws: MyWebSocket) => {
       console.log("Received:", parsed);
 
       switch (parsed.type) {
-        case "reg":
+        case "reg": {
           if (!parsed.data || !parsed.data.name || !parsed.data.password) {
             return;
           }
@@ -76,7 +76,8 @@ wss.on("connection", (ws: MyWebSocket) => {
             }),
           );
           break;
-        case "create_game":
+        }
+        case "create_game": {
           if (
             !parsed.data?.questions ||
             !Array.isArray(parsed.data.questions)
@@ -140,6 +141,7 @@ wss.on("connection", (ws: MyWebSocket) => {
             }),
           );
           break;
+        }
         case "join_game":
           console.log("join_game");
           break;
