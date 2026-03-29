@@ -13,7 +13,10 @@ const gamesById = new Map<string, Game>();
 const gamesByCode = new Map<string, string>();
 
 let userIdCounter = 1;
-type MyWebSocket = WebSocket & { user?: any };
+type MyWebSocket = WebSocket & {
+  user?: any;
+  gameId?: string;
+};
 
 wss.on("connection", (ws: MyWebSocket) => {
   console.log("New client connected");
@@ -142,9 +145,94 @@ wss.on("connection", (ws: MyWebSocket) => {
           );
           break;
         }
-        case "join_game":
+        case "join_game": {
+          const code = parsed.data?.code;
+          if (!code) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                data: "Missed code.",
+                id: 0,
+              }),
+            );
+            return;
+          }
+          const gameId = gamesByCode.get(code);
+
+          if (!gameId) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                data: "The code doesn't exist.",
+                id: 0,
+              }),
+            );
+            return;
+          }
+
+          const game = gamesById.get(gameId);
+          if (!game) return;
+
+          if (game.status !== "waiting") {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                data: "The game was already started",
+                id: 0,
+              }),
+            );
+            return;
+          }
+          ws.gameId = gameId;
+
+          const player = {
+            name: ws.user.name,
+            index: ws.user.index,
+            score: 0,
+          };
+
+          const exists = game.players.some((p) => p.index === player.index);
+
+          if (!exists) {
+            game.players.push(player);
+          }
+
+          ws.send(
+            JSON.stringify({
+              type: "game_joined",
+              data: {
+                gameId,
+              },
+              id: 0,
+            }),
+          );
+
+          for (const client of wss.clients) {
+            const c = client as MyWebSocket;
+
+            if (c.gameId === gameId) {
+              c.send(
+                JSON.stringify({
+                  type: "player_joined",
+                  data: {
+                    playerName: player.name,
+                    playerCount: game.players.length,
+                  },
+                  id: 0,
+                }),
+              );
+              c.send(
+                JSON.stringify({
+                  type: "update_players",
+                  data: game.players,
+                  id: 0,
+                }),
+              );
+            }
+          }
           console.log("join_game");
           break;
+        }
         case "start_game":
           console.log("start_game");
           break;
